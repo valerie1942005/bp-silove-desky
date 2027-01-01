@@ -1,19 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Hlavní skript – vyhodnocení skoků a stojů ze silových desek
-===========================================================
-Použití:
-    python main.py [<složka_s_daty>] [<výstupní_složka>]
-    (výchozí: ./data a ./vysledky vedle tohoto skriptu)
-
-Názvy souborů: P01_skok_snozmo1_..., P01_skok_L2_..., P01_stoj_P3_..., P02_stoj_P1znova_...
-
-Výstupy:
-    pokusy.csv     – výsledky každého pokusu
-    probandi.csv   – průměry za hráče a asymetrie A1–A3
-    grafy/         – kontrolní graf každého pokusu
-"""
-
 import glob
 import os
 import sys
@@ -23,9 +7,6 @@ import pandas as pd
 
 import analyza_desek as ad
 
-# ----------------------------------------------------------------------------
-# Odrazová (dominantní) noha každého hráče – ze záznamového archu
-# ----------------------------------------------------------------------------
 DOMINANCE = {
     "P01": "L",
     "P02": "L",
@@ -33,7 +14,7 @@ DOMINANCE = {
 }
 
 # ----------------------------------------------------------------------------
-# Ručně vyřazené pokusy (chyby zjištěné při měření) – do výsledků se nepočítají
+# chyby zjištěné při měření – do výsledků se nepočítají
 # ----------------------------------------------------------------------------
 EXCLUDE = {
     "P02_stoj_P1": "chybné vynulování desky 1 (přeměřeno jako P1znova)",
@@ -130,7 +111,7 @@ def shrn_hrace(pokusy):
 
 
 def main():
-    # výchozí složky vedle tohoto skriptu (funguje bez ohledu na to, odkud PyCharm spouští)
+    # výchozí složky vedle tohoto skriptu
     script_dir = os.path.dirname(os.path.abspath(__file__))
     data_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(script_dir, "data")
     out_dir = sys.argv[2] if len(sys.argv) > 2 else os.path.join(script_dir, "vysledky")

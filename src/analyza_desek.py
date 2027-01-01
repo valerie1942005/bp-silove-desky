@@ -1,15 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Funkce pro analýzu dat ze silových desek Bertec
-===============================================
-- načtení CSV z Bertec Digital Acquire
-- detekce fází skoku s protipohybem (CMJ) a výpočet výšky skoku
-- parametry posturální stability z COP (sway index)
-- index stranové asymetrie
-
-Desky: pravá noha = deska 1, levá noha = deska 3, vzorkování 1000 Hz.
-"""
-
 import os
 import re
 
@@ -44,17 +32,16 @@ def rozloz_nazev(soubor):
 
 
 def nacti_data(soubor):
-    """Načte CSV. Sloupce jsou ve tvaru '1:Fz', '3:COPx' atd. (číslo desky : veličina)."""
+    """Načte CSV."""
     return pd.read_csv(soubor)
 
 
 def kontrola_zaznamu(data, strana):
-    """Vrátí text s varováními (prázdný = záznam je v pořádku)."""
     varovani = []
-    # při zapnuté synchronizaci EventCounter roste o 1 v každém vzorku
+    # vypnutá synchronizace
     if not np.all(np.diff(data["1:EventCounter"]) == 1):
         varovani.append("vypnutá synchronizace")
-    # deska, na které nikdo nestojí, musí ukazovat ~0 N (jinak byla špatně vynulovaná)
+    # špatné vynulování
     if strana == "L" and abs(data["1:Fz"].median()) > 20:
         varovani.append(f"deska 1 není vynulovaná ({data['1:Fz'].median():.0f} N)")
     if strana == "P" and abs(data["3:Fz"].median()) > 20:
@@ -66,7 +53,7 @@ def kontrola_zaznamu(data, strana):
 # Skok s protipohybem (CMJ)
 # ----------------------------------------------------------------------------
 def najdi_let(F, prah=20):
-    """Najde první fázi letu: síla pod prahem [N] alespoň 100 ms. Vrátí (odraz, dopad) jako indexy."""
+    """Najde první fázi letu: síla pod prahem 20N alespoň 100 ms. Vrátí (odraz, dopad) jako indexy."""
     pod_prahem = F < prah
     i = 0
     while i < len(F):
@@ -83,8 +70,7 @@ def najdi_let(F, prah=20):
 
 
 def najdi_klid(F, konec):
-    """Najde nejklidnější 1s úsek před indexem `konec` (nejmenší SD).
-    Vrátí (začátek úseku, průměrná síla = tělesná hmotnost v N, SD)."""
+    """Najde nejklidnější 1s úsek před indexem `konec`. Vrátí (začátek úseku, průměrná síla = tělesná tíha v N, SD)."""
     nejlepsi_sd = None
     for s in range(0, konec - FS, 50):      # posun okna po 50 ms
         okno = F[s:s + FS]
@@ -100,17 +86,13 @@ def najdi_klid(F, konec):
 
 
 def analyza_cmj(F):
-    """Detekce fází CMJ a výpočet výšky skoku (McMahon et al. 2018, Owen et al. 2014).
-
-    F = vertikální síla [N] (u skoku snožmo součet obou desek).
-    Vrátí slovník s výsledky a indexy fází, nebo text chyby, pokud skok nejde vyhodnotit.
-    """
+    """Detekce fází CMJ a výpočet výšky skoku"""
     # 1) odraz a dopad = začátek a konec letu
     odraz, dopad = najdi_let(F)
     if odraz is None:
         return "ve záznamu není let"
 
-    # 2) vážení = nejklidnější 1 s před skokem -> tělesná hmotnost BW
+    # 2) vážení = nejklidnější 1 s před skokem = tělesná hmotnost BW
     klid, BW, sd = najdi_klid(F, odraz)
     if klid is None:
         return "chybí 1 s klidného stoje"
@@ -120,8 +102,7 @@ def analyza_cmj(F):
     m = BW / G                              # hmotnost v kg
 
     # 3) začátek pohybu: síla klesne pod BW - 5*SD
-    #    hledáme zpětně od dna odlehčení (= minimum síly před vrcholem síly),
-    #    aby malé zakymácení během stoje nebylo bráno jako začátek skoku
+    #    hledáme zpětně od dna odlehčení (minimum síly před vrcholem síly), aby malé zakymácení během stoje nebylo bráno jako začátek skoku
     od = max(odraz - int(1.5 * FS), klid + FS)
     vrchol = od + np.argmax(F[od:odraz])
     dno = od + np.argmin(F[od:vrchol])
@@ -137,7 +118,7 @@ def analyza_cmj(F):
     a = (F[start:odraz + 1] - BW) / m
     v = np.concatenate([[0], np.cumsum((a[1:] + a[:-1]) / 2) / FS])   # lichoběžníková metoda
 
-    # 5) fáze podle rychlosti: odlehčení -> (min. rychlost) -> brzdění -> (v = 0) -> odraz
+    # 5) fáze podle rychlosti: odlehčení - (min. rychlost) - brzdění - (v = 0) - odraz
     min_v = start + np.argmin(v)
     po_minimu = np.where(v[min_v - start:] >= 0)[0]
     if len(po_minimu) == 0:
@@ -181,10 +162,10 @@ def filtr(signal, mezni=10):
 
 
 def parametry_cop(copx, copy):
-    """Parametry stability z COP (Prieto et al. 1996). Vstup v metrech, výstup v mm."""
+    """Parametry stability z COP. Vstup v metrech, výstup v mm."""
     x = filtr(copx) * 1000
     y = filtr(copy) * 1000
-    x = x - x.mean()                        # vycentrování kolem průměrné polohy
+    x = x - x.mean()
     y = y - y.mean()
     vzdalenost = np.sqrt(x ** 2 + y ** 2)
     draha = np.sum(np.sqrt(np.diff(x) ** 2 + np.diff(y) ** 2))
@@ -198,7 +179,7 @@ def parametry_cop(copx, copy):
 # Asymetrie
 # ----------------------------------------------------------------------------
 def asymetrie(prava, leva, dominantni, mensi_je_lepsi=False, bilateralni=False):
-    """Index asymetrie podle Bishop et al. (2018, SCJ) [%].
+    """Index asymetrie [%].
     Unilaterální test (skok / stoj na jedné noze): (D - ND) / max(D, ND) * 100
     Bilaterální test (skok snožmo na dvou deskách, BAI-1): (D - ND) / (D + ND) * 100
     Kladná hodnota = lepší je dominantní noha. U sway indexu je menší lepší -> otočí se znaménko."""
